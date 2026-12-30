@@ -18,6 +18,7 @@ import re
 import time
 import uuid
 from abc import ABC, abstractmethod
+from email.message import Message
 from typing import Any, Awaitable, Callable, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit, urlunsplit, quote
 
@@ -154,6 +155,36 @@ def _validate_session_id(value: Optional[str]) -> Optional[str]:
     if parsed.version != 4 or str(parsed) != value.lower():
         return None
     return str(parsed)
+
+
+_JSON_TYPES = {"application/json", "text/x-json", "application/jsonrequest"}
+_JSON_SUFFIX = re.compile(r"[a-z0-9!#$%&'*+.^_`|~-]+/[a-z0-9!#$%&'*+.^_`|~-]+\+json")
+_BOUNDARY = re.compile(r"[a-zA-Z0-9'()+_,./:=? -]{1,70}")
+
+
+def _body_type(content_type: str) -> Optional[str]:
+    media = content_type.partition(";")[0].strip().lower()
+    if media in _JSON_TYPES or _JSON_SUFFIX.fullmatch(media):
+        return "json"
+    if media == "multipart/form-data":
+        return "multipart"
+    if media == "application/x-www-form-urlencoded":
+        return "form"
+    return None
+
+
+def _multipart_boundary(content_type: str) -> Optional[bytes]:
+    # RFC 2046 permits internal spaces but excludes trailing spaces.
+    message = Message()
+    message["Content-Type"] = content_type
+    boundary = message.get_param("boundary", "")
+    if (
+        not isinstance(boundary, str)
+        or not _BOUNDARY.fullmatch(boundary)
+        or boundary.endswith(" ")
+    ):
+        return None
+    return boundary.encode("ascii")
 
 
 def _parse_urlencoded(data: bytes) -> Dict[str, List[str]]:
@@ -600,6 +631,8 @@ class App:
         self,
         session_backend: Optional[SessionBackend] = None,
         *,
+        keep_blank_query_values: bool = False,
+        body_types: Optional[Dict[str, str]] = None,
         body_timeout: Optional[float] = 5.0,
         max_body_size: Optional[int] = DEFAULT_MAX_BODY_SIZE,
         max_form_field_size: Optional[int] = DEFAULT_MAX_FORM_FIELD_SIZE,
@@ -633,6 +666,13 @@ class App:
         self.session_backend: SessionBackend = (
             session_backend or InMemorySessionBackend()
         )
+        self.keep_blank_query_values = keep_blank_query_values
+        self.body_types = dict(body_types or {})
+        for path, kind in self.body_types.items():
+            if not path.startswith("/") or kind not in ("json", "multipart", "form"):
+                raise ValueError(
+                    "body_types maps absolute paths to json, multipart or form"
+                )
         self.body_timeout = body_timeout
         self.max_body_size = max_body_size
         self.max_form_field_size = max_form_field_size
@@ -748,7 +788,10 @@ class App:
         query_string = scope.get("query_string", b"")
         if not query_string:
             return {}
-        return _parse_urlencoded(query_string)
+        return parse_qs(
+            query_string.decode("utf-8", "ignore"),
+            keep_blank_values=self.keep_blank_query_values,
+        )
 
     async def __call__(
         self,
@@ -918,6 +961,12 @@ class App:
             request.session = await self._load_session_from_scope(scope, cookies)
             session_was_empty = not request.session
             content_type = request.headers.get("content-type", "")
+            body_type = _body_type(content_type) if content_type else None
+            if self.body_types and request.method in ("POST", "PUT", "PATCH"):
+                required = self.body_types.get(scope["path"])
+                if required and required != body_type:
+                    await _early_exit(415, "415 Unsupported Media Type")
+                    return
             content_length = request.headers.get("content-length")
             if content_length is not None:
                 if not content_length.isascii() or not content_length.isdigit():
@@ -940,16 +989,18 @@ class App:
                 and not request.body_parsed
                 and not request.body_params
             ):
-                if "multipart/form-data" in content_type:
+                if body_type == "multipart":
                     if not MULTIPART_INSTALLED:
                         logger.error(
                             "Multipart form data requires the 'multipart' package"
                         )
                         await _early_exit(500, "500 Internal Server Error")
                         return
-                    boundary_match = re.search(r"boundary=([^;]+)", content_type)
-                    if not boundary_match:
-                        await _early_exit(400, "400 Bad Request: Missing boundary")
+                    boundary = _multipart_boundary(content_type)
+                    if boundary is None:
+                        await _early_exit(
+                            400, "400 Bad Request: Missing or invalid boundary"
+                        )
                         return
                     multipart_file_notifications = asyncio.Queue()
 
@@ -982,7 +1033,7 @@ class App:
                         try:
                             await self._parse_multipart_into_request(
                                 receive,
-                                boundary_match.group(1).encode("utf-8"),
+                                boundary,
                                 request,
                                 file_notifications=multipart_file_notifications,
                                 file_queue_maxsize=0,
@@ -1048,7 +1099,7 @@ class App:
                         body_data = body_chunks[0]
                     else:
                         body_data = b"".join(body_chunks)
-                    if "application/json" in content_type:
+                    if body_type == "json":
                         try:
                             request._json = json.loads(body_data)
                         except Exception:
@@ -1136,7 +1187,7 @@ class App:
             path_params = request.path_params
             path_param_index = 0
             path_param_count = len(path_params)
-            is_multipart = "multipart/form-data" in content_type
+            is_multipart = body_type == "multipart"
             query_params = request.query_params
             body_params = request.body_params
             json_params = request._json if isinstance(request._json, dict) else {}

@@ -11,6 +11,12 @@ releases, consult the `GitHub releases page <https://github.com/patx/micropie/re
 Version highlights
 ------------------
 
+* **0.33** – Adds optional blank query values and per-path request
+  media type checks. JSON parsing now recognizes structured ``+json``
+  types and legacy aliases. Media type matching is case-insensitive and
+  no longer accepts unrelated names containing ``application/json``.
+  Multipart uploads accept quoted boundaries and reject missing or
+  invalid boundaries with HTTP 400.
 * **0.32** – Adds request-body and multipart-field limits,
   per-chunk timeouts for buffered and multipart bodies, deadlock-free
   multi-file streaming, explicit multipart failure signaling, session

@@ -19,6 +19,24 @@ Run:
 uvicorn app:app
 ```
 
+## Request parsing in 0.33
+
+```python
+from micropie import App
+
+class Events(App):
+    def submit(self, name):
+        return {"name": name}
+
+app = Events(keep_blank_query_values=True, body_types={"/submit": "json"})
+```
+
+With these options, `?flag&name=` retains both empty values. A POST to
+`/submit` without a JSON media type returns 415 before MicroPie reads the
+body. Use `"multipart"` for file uploads or `"form"` for URL-encoded forms.
+The mapping matches exact paths on POST, PUT and PATCH. Both options are
+off by default.
+
 ## Installation
 
 ```bash

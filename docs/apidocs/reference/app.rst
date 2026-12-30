@@ -13,11 +13,29 @@ Uvicorn.
 Constructor
 -----------
 
-.. class:: App(session_backend=None, *, body_timeout=5.0, max_body_size=16777216, max_form_field_size=1048576, session_timeout=SESSION_TIMEOUT, session_cookie_secure=True, session_id_factory=UUIDv4 factory, session_id_validator=UUIDv4 validator)
+.. class:: App(session_backend=None, *, keep_blank_query_values=False, body_types=None, body_timeout=5.0, max_body_size=16777216, max_form_field_size=1048576, session_timeout=SESSION_TIMEOUT, session_cookie_secure=True, session_id_factory=UUIDv4 factory, session_id_validator=UUIDv4 validator)
 
    Create a new application.  If *session_backend* is provided it must
    be an instance of :class:`~micropie.SessionBackend`.  When omitted,
    MicroPie uses an in‑memory back‑end.
+
+   Set *keep_blank_query_values* to ``True`` to retain empty and bare
+   query fields on HTTP and WebSocket requests. This leaves URL-encoded
+   form parsing unchanged.
+
+   *body_types* maps exact decoded ASGI paths to ``"json"``, ``"multipart"``
+   or ``"form"`` (URL-encoded). By default no paths require a media type.
+   For POST, PUT and PATCH on listed paths, a missing or mismatched
+   ``Content-Type`` returns 415 before body parsing and middleware.
+   Matching uses the incoming path before routing. A trailing slash or
+   additional path segment creates a different path.
+
+   .. code-block:: python
+
+      app = MyApp(
+          keep_blank_query_values=True,
+          body_types={"/events": "json", "/photos": "multipart"},
+      )
 
    *body_timeout* is the maximum number of seconds MicroPie waits for
    each request-body chunk, including multipart uploads.  The timeout

@@ -67,6 +67,98 @@ class MicroPieTestCase(unittest.IsolatedAsyncioTestCase):
         }
 
 
+class TestRequestParsing(MicroPieTestCase):
+    async def asyncSetUp(self):
+        class Routes(App):
+            def echo(self, value):
+                return {"value": value}
+
+            async def upload(self, file):
+                return bytes(await file["content"].get())
+
+        self.app = Routes(
+            keep_blank_query_values=True,
+            body_types={"/echo": "json", "/upload": "multipart"},
+        )
+
+    async def post(self, path, media, body):
+        headers = [(b"content-type", media)] if media else []
+        scope = self.create_mock_scope(path=path, method="POST", headers=headers)
+        self.receive = AsyncMock(return_value={"type": "http.request", "body": body})
+        send = AsyncMock()
+        await self.app(scope, self.receive, send)
+        start, end = send.await_args_list
+        return start.args[0]["status"], end.args[0]["body"]
+
+    def test_blank_values_are_optional(self):
+        scope = {"query_string": b"tag=&tag=blue&flag"}
+        self.assertEqual(App()._parse_query_string(scope), {"tag": ["blue"]})
+        self.assertEqual(
+            self.app._parse_query_string(scope), {"tag": ["", "blue"], "flag": [""]}
+        )
+
+    def test_invalid_configuration(self):
+        for mapping in ({"echo": "json"}, {"/echo": "unknown"}):
+            with self.assertRaises(ValueError):
+                App(body_types=mapping)
+
+    async def test_json_types(self):
+        for media in (
+            b"Application/JSON; charset=utf-8",
+            b"application/problem+json",
+            b"application/vnd.api+json; charset=utf-8",
+            b"text/x-json",
+            b"application/jsonrequest",
+        ):
+            with self.subTest(media=media):
+                status, body = await self.post("/echo", media, b'{"value":42}')
+                self.assertEqual(status, 200)
+                self.assertEqual(std_json.loads(body), {"value": 42})
+
+    async def test_reject_type_before_body_read(self):
+        for path, media in (
+            ("/echo", None),
+            ("/echo", b"application/jsonp"),
+            ("/echo", b"text/plain; note=application/json"),
+            ("/echo", b"multipart/form-data"),
+            ("/upload", b"application/json"),
+        ):
+            with self.subTest(media=media):
+                status, _ = await self.post(path, media, b"{")
+                self.assertEqual(status, 415)
+                self.receive.assert_not_awaited()
+        status, _ = await self.post("/echo", b"application/problem+json", b"{")
+        self.assertEqual(status, 400)
+
+    async def test_form_type(self):
+        self.app.body_types["/echo"] = "form"
+        status, body = await self.post(
+            "/echo", b"application/x-www-form-urlencoded", b"value=hello"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(std_json.loads(body), {"value": "hello"})
+
+    @unittest.skipUnless(MULTIPART_INSTALLED, "multipart is optional")
+    async def test_quoted_boundary(self):
+        status, body = await self.post(
+            "/upload",
+            b'Multipart/Form-Data; Boundary="Test:Case"',
+            b'--Test:Case\r\nContent-Disposition: form-data; name="file"; '
+            b'filename="test.bin"\r\n\r\nhello\r\n--Test:Case--\r\n',
+        )
+        self.assertEqual((status, body), (200, b"hello"))
+
+    @unittest.skipUnless(MULTIPART_INSTALLED, "multipart is optional")
+    async def test_bad_boundaries(self):
+        for boundary in (b"", b'""', b'a@b', b'"a@b"', b'"x "', b"x" * 71):
+            with self.subTest(boundary=boundary):
+                status, _ = await self.post(
+                    "/upload", b"multipart/form-data; boundary=" + boundary, b""
+                )
+                self.assertEqual(status, 400)
+                self.receive.assert_not_awaited()
+
+
 class TestRequest(MicroPieTestCase):
     """Tests for the Request and WebSocketRequest classes."""
 

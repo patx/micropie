@@ -2,7 +2,7 @@
 
 project = "MicroPie"
 author = "Harrison Erd"
-release = "0.32"
+release = "0.33"
 
 extensions = [
     "sphinx.ext.autodoc",

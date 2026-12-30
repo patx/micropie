@@ -47,6 +47,10 @@ Request class
       the first value.  Parsing is permissive for compatibility: blank
       and bare fields are omitted, while malformed encoding is tolerated.
 
+      With ``keep_blank_query_values=True``, ``?tag=&tag=blue&flag``
+      gives ``{"tag": ["", "blue"], "flag": [""]}``. The first empty
+      value also binds to a handler parameter named ``tag``.
+
       Use this raw attribute when repeated query parameters matter:
 
       .. code-block:: python
@@ -71,7 +75,7 @@ Request class
       A ``dict`` mapping URL-encoded and multipart form field names to
       lists of string values.  JSON objects are not mirrored into this
       mapping; use :meth:`json` for JSON access.  URL-encoded form bodies
-      use the same permissive parsing as query strings: blank and bare
+      always use permissive parsing: blank and bare
       fields are omitted, while malformed encoding is tolerated.
 
       Use this raw attribute when you need all submitted values for a
@@ -111,6 +115,11 @@ Request class
 
       Do not await this method.  MicroPie parses JSON before calling the
       route handler.  Invalid JSON requests receive ``400 Bad Request``.
+      MicroPie recognizes ``application/json``, structured ``+json`` types
+      such as ``application/problem+json``, ``text/x-json`` and
+      ``application/jsonrequest``. Media types are case-insensitive and
+      may include parameters such as ``charset=utf-8``.
+
       Top-level JSON object keys can bind directly to handler arguments
       and retain native JSON types; nested values are not stringified.
 

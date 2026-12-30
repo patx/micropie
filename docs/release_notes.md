@@ -1,6 +1,8 @@
 [![Logo](https://patx.github.io/micropie/logo.png)](https://patx.github.io/micropie)
 
-## Releases Notes
+## Release notes
+
+- **[0.33](https://github.com/patx/micropie/releases/tag/v0.33)** - Add `keep_blank_query_values` and per-path `body_types` to `App`. Both are opt-in. JSON parsing now recognizes `+json`, `text/x-json` and `application/jsonrequest`. Media types match case-insensitively instead of by substring. Multipart boundaries support quotes and must contain 1–70 valid characters. This release also fixes oversized Content-Length validation and multipart text field binding.
 - **[0.32](https://github.com/patx/micropie/releases/tag/v0.32)** - Harden request parsing, multipart streaming, sessions, parameter binding, logging, and response streaming. URL-encoded query and form parsing remain permissive and compatible with earlier releases.
   - **Breaking — session binding:** HTTP and WebSocket handler arguments are no longer populated from session data. Read trusted state explicitly from `self.request.session`.
   - **Breaking — `Request.form()` and JSON:** `Request.form()` no longer returns values from JSON bodies because JSON objects are no longer mirrored into `body_params`. Use `request.json(...)` instead. Top-level JSON keys still bind to handler arguments, now with native JSON types.

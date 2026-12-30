@@ -46,6 +46,24 @@ View the latest release notes [here](https://github.com/patx/micropie/blob/main/
 - **Reference**: Full API docs for [App](https://micropie.readthedocs.io/en/latest/reference/app.html), [Request](https://micropie.readthedocs.io/en/latest/reference/request.html), [WebSocket](https://micropie.readthedocs.io/en/latest/reference/websocket.html), and related classes.
 - **What’s New**: Version-by-version highlights at [What's new in MicroPie](https://micropie.readthedocs.io/en/latest/whats_new.html).
 
+## Request parsing in 0.33
+
+```python
+from micropie import App
+
+class Events(App):
+    def submit(self, name):
+        return {"name": name}
+
+app = Events(keep_blank_query_values=True, body_types={"/submit": "json"})
+```
+
+With these options, `?flag&name=` retains both empty values. A POST to
+`/submit` without a JSON media type returns 415 before MicroPie reads the
+body. Use `"multipart"` for file uploads or `"form"` for URL-encoded forms.
+The mapping matches exact paths on POST, PUT and PATCH. Both options are
+off by default.
+
 ## **Installing MicroPie**
 
 ### **Installation Profiles**
